@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>居合一閃 - 体感型刀剣アクション</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700;800&family=Yuji+Syuku&display=swap');
+
+        body {
+            font-family: 'Shippori Mincho', serif;
+            background-color: #050508;
+            color: #f3f4f6;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+        }
+
+        .font-brush {
+            font-family: 'Yuji Syuku', serif;
+        }
+
+        @keyframes screen-shake {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-12px, 10px); }
+            40% { transform: translate(12px, -10px); }
+            60% { transform: translate(-8px, -6px); }
+            80% { transform: translate(8px, 6px); }
+        }
+
+        .animate-shake {
+            animation: screen-shake 0.35s ease-in-out;
+        }
+
+        .bg-sumi {
+            background: radial-gradient(circle at center, #1c1a2d 0%, #090812 70%, #020205 100%);
+        }
+
+        .text-gold {
+            background: linear-gradient(135deg, #FFE57F 0%, #FFB300 50%, #FF6F00 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        canvas {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="bg-sumi h-screen w-screen relative flex flex-col justify-between overflow-hidden">
+
+    <!-- Background FX Canvas (Cherry blossoms / Slash trails) -->
+    <canvas id="fxCanvas" class="absolute inset-0 w-full h-full z-0 pointer-events-none"></canvas>
+
+    <!-- Top Status Header -->
+    <header class="relative z-10 w-full px-5 py-3.5 flex justify-between items-center bg-black/50 backdrop-blur-md border-b border-red-900/40">
+        <div class="flex items-center space-x-3 cursor-pointer" id="btnHeaderHome">
+            <span class="text-2xl text-red-600 font-bold font-brush tracking-wider">一閃</span>
+            <span id="headerTitle" class="text-xs uppercase tracking-widest text-gray-400 border-l border-gray-700 pl-3">居合道場 (CPU組手対応)</span>
+        </div>
+        <div class="flex items-center space-x-3 text-sm">
+            <!-- Soul Counter Badge -->
+            <div class="flex items-center text-xs px-3 py-1 rounded-full bg-amber-950/70 text-amber-300 border border-amber-600/40 font-bold">
+                <i class="fa-solid fa-fire text-amber-400 mr-1.5"></i>
+                <span id="headerSoulCount">0</span> <span class="text-[10px] ml-1 text-amber-400/80">魂</span>
+            </div>
+
+            <!-- Sensor Status -->
+            <div id="sensorBadge" class="flex items-center text-xs px-2.5 py-1 rounded-full bg-red-950/60 text-red-400 border border-red-800/40">
+                <i class="fa-solid fa-mobile-screen-button mr-1.5 animate-pulse"></i>
+                <span id="sensorStatusText">操作モード</span>
+            </div>
+
+            <button id="btnSoundToggle" class="text-gray-400 hover:text-gold transition px-1 py-1">
+                <i id="soundIcon" class="fa-solid fa-volume-high text-base"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- MAIN CONTAINER -->
+    <main id="mainContainer" class="relative z-10 flex-1 flex flex-col items-center justify-center p-4">
+
+        <!-- VIEW 1: TITLE SCREEN -->
+        <div id="viewTitle" class="w-full max-w-md flex flex-col items-center text-center space-y-5">
+            <div class="relative py-3">
+                <div class="absolute -inset-6 bg-red-600/20 blur-3xl rounded-full animate-pulse"></div>
+                <h1 class="text-6xl sm:text-7xl font-bold font-brush text-gold tracking-widest drop-shadow-[0_10px_20px_rgba(0,0,0,0.9)]">居合一閃</h1>
+                <p class="text-xs text-red-400 tracking-widest mt-2 font-bold">【刹那の居合切り・本格体感アクション】</p>
+            </div>
+
+            <div class="w-full bg-black/60 p-4 rounded-2xl border border-red-900/40 backdrop-blur-md text-left space-y-2 text-xs">
+                <div class="flex items-center justify-between text-gray-300 pb-2 border-b border-gray-800">
+                    <span class="font-bold text-amber-300"><i class="fa-solid fa-trophy mr-1 text-amber-400"></i> 最高撃破記録</span>
+                    <span id="titleHighScore" class="font-mono text-sm text-amber-400 font-bold">0 人斬り</span>
+                </div>
+                <p class="text-[11px] text-gray-400 leading-relaxed pt-1">
+                    「閃！」の合図と共にスマホを一気に振り抜け！コンマミリ秒の反応速度で全国の刺客・剣豪を切り伏せろ。
+                </p>
+            </div>
+
+            <div class="w-full space-y-2.5">
+                <button id="btnStartCpuMode" class="w-full py-4 rounded-xl bg-gradient-to-r from-red-800 via-amber-700 to-red-900 text-white font-bold text-base shadow-xl hover:brightness-125 active:scale-95 transition-all border border-amber-400/40 flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-user-ninja text-xl text-amber-300"></i>
+                    <span>⚔️ CPU刺客組手（勝ち抜き組手）</span>
+                </button>
+
+                <button id="btnStart2PVersus" class="w-full py-3 rounded-xl bg-gray-900 hover:bg-gray-800 text-cyan-300 font-bold text-xs border border-cyan-800/60 flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-swords text-lg text-cyan-400"></i>
+                    <span>🔥 2P スマホ対人対戦（スマホ2台無線連動）</span>
+                </button>
+
+                <button id="btnEnableSensor" class="w-full py-2.5 rounded-lg bg-black/60 hover:bg-gray-900 text-xs text-amber-300 border border-amber-600/30 flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-arrows-spin text-amber-400"></i>
+                    <span id="sensorBtnLabel">ジャイロ/モーションセンサー有効化</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- VIEW 2: MODE SELECT MENU -->
+        <div id="viewMenu" class="w-full max-w-md hidden flex-col space-y-3">
+            <div class="text-center mb-1">
+                <h2 class="text-xl font-bold font-brush text-gold">鍛錬の道を選択</h2>
+                <p class="text-[11px] text-gray-400">極限の集中力で己の刀を極めよ</p>
+            </div>
+
+            <!-- CPU STAGE MODE -->
+            <button class="mode-card group w-full p-3.5 rounded-xl bg-gradient-to-r from-gray-950 via-gray-900 to-red-950 border border-red-900/40 hover:border-red-500 transition-all text-left flex items-center space-x-3" data-mode="vs_cpu">
+                <div class="w-12 h-12 rounded-xl bg-red-900/40 border border-red-500/30 flex items-center justify-center text-red-400 text-2xl">
+                    <i class="fa-solid fa-user-ninja"></i>
+                </div>
+                <div class="flex-1">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-sm text-gray-100">剣豪刺客組手 (全5ステージ)</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800 font-bold">1 Player</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5">浪人から剣聖まで、5人の刺客とタイマン真剣勝負。</p>
+                </div>
+            </button>
+
+            <!-- SURVIVAL MODE -->
+            <button class="mode-card group w-full p-3.5 rounded-xl bg-gradient-to-r from-gray-950 via-gray-900 to-amber-950 border border-amber-900/40 hover:border-amber-500 transition-all text-left flex items-center space-x-3" data-mode="survival">
+                <div class="w-12 h-12 rounded-xl bg-amber-900/40 border border-amber-500/30 flex items-center justify-center text-amber-400 text-2xl">
+                    <i class="fa-solid fa-skull"></i>
+                </div>
+                <div class="flex-1">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-sm text-gray-100">百人斬り サバイバル</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800 font-bold">無限連戦</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5">次々と押し寄せる刺客をテンポ良く切り捨てろ！</p>
+                </div>
+            </button>
+
+            <!-- ARMORY MODE -->
+            <button class="mode-card group w-full p-3.5 rounded-xl bg-gradient-to-r from-gray-950 via-gray-900 to-purple-950 border border-purple-900/40 hover:border-purple-500 transition-all text-left flex items-center space-x-3" data-mode="armory">
+                <div class="w-12 h-12 rounded-xl bg-purple-900/40 border border-purple-500/30 flex items-center justify-center text-purple-400 text-2xl">
+                    <i class="fa-solid fa-shield-cat"></i>
+                </div>
+                <div class="flex-1">
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-sm text-gray-100">名刀伝承 & 鍛錬場</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800 font-bold">刀・流派</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5">溜めた「魂」で村正や菊一文字などの名刀を解放。</p>
+                </div>
+            </button>
+
+            <button id="btnBackToTitle" class="w-full py-2.5 bg-gray-900 hover:bg-gray-800 text-xs text-gray-400 rounded-xl border border-gray-800">タイトルに戻る</button>
+        </div>
+
+        <!-- VIEW 3: ACTIVE GAMEPLAY ARENA -->
+        <div id="viewGame" class="w-full max-w-lg hidden flex-col items-center justify-between h-full py-1">
+            
+            <!-- Top Mode HUD Header -->
+            <div class="w-full flex justify-between items-center bg-black/60 p-3 rounded-xl border border-gray-800 text-xs">
+                <div>
+                    <span id="gameModeLabel" class="text-gold font-bold text-sm">VS CPU 刺客組手</span>
+                    <div id="subHudInfo" class="text-gray-400 text-[10px] font-mono">Stage 1/5 - 浪人 鉄心</div>
+                </div>
+                <div class="text-right">
+                    <span id="p1StatusBadge" class="px-2.5 py-1 rounded-md bg-red-950 text-red-400 border border-red-700 font-bold text-[11px]">1P: 構え</span>
+                    <span id="p2StatusBadge" class="px-2.5 py-1 rounded-md bg-amber-950 text-amber-400 border border-amber-700 font-bold text-[11px] ml-1">CPU: 構え</span>
+                </div>
+            </div>
+
+            <!-- Arena Center -->
+            <div id="arenaCenter" class="relative w-full my-auto py-4 flex flex-col items-center justify-center text-center">
+                
+                <!-- Match Arena Dual Fighter Box -->
+                <div id="versusArena" class="w-full flex items-center justify-around my-2 px-2">
+                    
+                    <!-- Player 1 Container -->
+                    <div id="p1Box" class="flex flex-col items-center space-y-2 transition-transform duration-200">
+                        <div class="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-b from-red-900/40 via-red-950/20 to-black border-2 border-red-500/70 flex items-center justify-center shadow-2xl">
+                            <i id="p1Icon" class="fa-solid fa-user-ninja text-5xl text-red-500"></i>
+                            <div id="p1SlashEffect" class="absolute inset-0 hidden bg-red-500/40 rounded-2xl animate-ping"></div>
+                        </div>
+                        <span id="p1NameTag" class="font-bold text-red-400 text-xs">1P (あなた)</span>
+                        <span id="p1TimeVal" class="font-mono text-xs text-gray-300 font-bold bg-black/60 px-2 py-0.5 rounded border border-gray-800">--- ms</span>
+                    </div>
+
+                    <div id="arenaVsDivider" class="text-2xl font-brush font-extrabold text-gold italic px-1">VS</div>
+
+                    <!-- Opponent / Player 2 / CPU Container -->
+                    <div id="p2Box" class="flex flex-col items-center space-y-2 transition-transform duration-200">
+                        <div id="p2BoxBg" class="relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-b from-emerald-950/50 via-gray-950 to-black border-2 border-emerald-500/70 flex items-center justify-center shadow-2xl">
+                            <i id="p2Icon" class="fa-solid fa-user-ninja text-5xl text-emerald-400"></i>
+                            <div id="p2SlashEffect" class="absolute inset-0 hidden bg-emerald-500/40 rounded-2xl animate-ping"></div>
+                        </div>
+                        <span id="p2NameTag" class="font-bold text-emerald-400 text-xs">浪人 鉄心</span>
+                        <span id="p2TimeVal" class="font-mono text-xs text-gray-300 font-bold bg-black/60 px-2 py-0.5 rounded border border-gray-800">--- ms</span>
+                    </div>
+                </div>
+
+                <!-- CPU Dialogue / Subtitle -->
+                <div id="cpuQuoteText" class="text-xs text-amber-300/90 italic font-bold my-1 bg-black/40 px-3 py-1 rounded-full border border-amber-900/30">
+                    「我が抜刀術、見切れるか！」
+                </div>
+
+                <!-- Signal FX "閃！" Container -->
+                <div id="signalContainer" class="relative my-2 h-20 flex items-center justify-center">
+                    <div id="signalFlash" class="absolute inset-0 hidden bg-red-600/80 rounded-2xl animate-ping"></div>
+                    <div id="signalText" class="text-7xl sm:text-8xl font-brush font-extrabold text-amber-300 drop-shadow-[0_8px_16px_rgba(0,0,0,0.95)] opacity-0 transition-all duration-100 scale-50">
+                        閃！
+                    </div>
+                </div>
+
+                <div id="gameInstruction" class="mt-1 text-sm font-bold text-gray-200 tracking-wider">
+                    腰構え... 両者動くな...
+                </div>
+                <p id="gameSubInstruction" class="text-[11px] text-gray-400 mt-1">「閃！」が出た瞬間にスマホを振れ！（合図前はフライング失策）</p>
+
+                <!-- On-screen Cut Area (Fallback for Touch / Mouse / Spacebar) -->
+                <div id="touchCutArea" class="w-full max-w-sm h-16 mt-3 border-2 border-dashed border-red-800/50 rounded-2xl flex flex-col items-center justify-center bg-black/50 hover:bg-red-950/30 active:bg-red-900/50 transition cursor-pointer">
+                    <div class="flex items-center space-x-2 text-xs text-gray-200 font-bold">
+                        <i class="fa-solid fa-hand-pointer text-red-400"></i>
+                        <span>タップ / スワイプ / [Space] キーで抜刀</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controller Motion Speed Live Meter -->
+            <div class="w-full bg-black/60 p-2.5 rounded-xl border border-gray-800 flex items-center justify-between text-xs">
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-gauge-high text-amber-400"></i>
+                    <span class="text-gray-400">振り速度:</span>
+                    <span id="motionSpeedVal" class="font-mono text-white font-bold">0.0 m/s²</span>
+                    <span class="text-[10px] text-gray-500">(閾値: 12.0 m/s²)</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-compass text-blue-400"></i>
+                    <span id="motionDirectionVal" class="font-bold text-amber-300">袈裟斬り</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 4: ARMORY (名刀伝承) -->
+        <div id="viewArmory" class="w-full max-w-md hidden flex-col space-y-3">
+            <div class="flex justify-between items-center">
+                <div>
+                    <h2 class="text-lg font-bold font-brush text-gold">名刀伝承 & 鍛錬場</h2>
+                    <p class="text-[10px] text-gray-400">魂を消費して名刀を解放・装備せよ</p>
+                </div>
+                <button id="btnArmoryBack" class="text-xs px-3 py-1 bg-gray-800 hover:bg-gray-700 rounded text-gray-300">戻る</button>
+            </div>
+
+            <div id="katanaList" class="space-y-2 max-h-[60vh] overflow-y-auto pr-1"></div>
+        </div>
+
+    </main>
+
+    <!-- RESULT MODAL OVERLAY (CPU & 2P) -->
+    <div id="modalResult" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="w-full max-w-sm bg-gray-950 border-2 border-red-800/80 rounded-2xl p-6 text-center shadow-2xl relative">
+            <div id="resultOutcomeTitle" class="text-3xl font-bold font-brush text-gold mb-1">勝利！</div>
+            <p id="resultSubtitle" class="text-xs text-gray-400 mb-4">見事な一閃！</p>
+
+            <div class="bg-black/70 rounded-xl p-4 border border-red-900/40 space-y-2 text-left mb-5 text-xs">
+                <div class="flex justify-between items-center border-b border-gray-800 pb-2">
+                    <span id="resP1Label" class="text-red-400 font-bold">あなたの反応速度:</span>
+                    <span id="resP1Time" class="font-mono text-amber-400 font-bold">0.215 秒</span>
+                </div>
+                <div class="flex justify-between items-center border-b border-gray-800 pb-2 pt-1">
+                    <span id="resP2Label" class="text-emerald-400 font-bold">相手の反応速度:</span>
+                    <span id="resP2Time" class="font-mono text-amber-400 font-bold">0.289 秒</span>
+                </div>
+                <div id="resZanshinBox" class="flex justify-between items-center border-b border-gray-800 pb-2 pt-1">
+                    <span class="text-blue-400 font-bold">残心精度ボーナス:</span>
+                    <span id="resZanshinVal" class="font-mono text-blue-300 font-bold">+100 魂</span>
+                </div>
+                <div class="flex justify-between items-center pt-1 font-bold">
+                    <span class="text-gold">獲得 斬撃魂:</span>
+                    <span id="resEarnedSouls" class="font-mono text-amber-300 font-bold">+150 魂</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btnNextStageOrRetry" class="py-3 bg-gradient-to-r from-red-800 via-amber-700 to-red-800 text-white font-bold rounded-xl text-xs shadow-lg hover:brightness-125">
+                    次の刺客へ
+                </button>
+                <button id="btnReturnMenu" class="py-3 bg-gray-800 text-gray-300 font-bold rounded-xl text-xs hover:bg-gray-700">
+                    道場へ戻る
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2P WIRELESS PAIRING MODAL -->
+    <div id="modal2PPairing" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div class="w-full max-w-lg bg-gray-950 border-2 border-amber-500 rounded-2xl p-5 text-center shadow-2xl relative max-h-[92vh] overflow-y-auto">
+            <h3 class="text-xl font-bold text-gold font-brush mb-1">🔥 2P 対人戦 スマホ真剣登録</h3>
+            <p class="text-xs text-gray-300 mb-3">1Pと2PのスマホでそれぞれのQRコードをスキャン！</p>
+            
+            <!-- Dual QR Code Display -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 my-3">
+                <div class="bg-red-950/40 border border-red-600/60 p-3 rounded-xl flex flex-col items-center">
+                    <span class="text-xs font-bold text-red-400 mb-1">🔴 プレイヤー 1 (1P) 刀</span>
+                    <div id="qrP1Container" class="p-2 bg-white rounded-lg w-36 h-36 flex items-center justify-center my-1"></div>
+                    <span id="p1ConnStateText" class="text-[11px] font-bold text-amber-400 mt-1 animate-pulse">1Pスマホ接続待ち...</span>
+                </div>
+
+                <div class="bg-blue-950/40 border border-blue-600/60 p-3 rounded-xl flex flex-col items-center">
+                    <span class="text-xs font-bold text-blue-400 mb-1">🔵 プレイヤー 2 (2P) 刀</span>
+                    <div id="qrP2Container" class="p-2 bg-white rounded-lg w-36 h-36 flex items-center justify-center my-1"></div>
+                    <span id="p2ConnStateText" class="text-[11px] font-bold text-amber-400 mt-1 animate-pulse">2Pスマホ接続待ち...</span>
+                </div>
+            </div>
+
+            <div class="mt-4 pt-2 border-t border-gray-800 flex justify-between items-center space-x-2">
+                <button id="btnClose2PModal" class="py-2.5 px-4 bg-gray-800 text-gray-300 rounded-xl text-xs font-bold">閉じる</button>
+                <button id="btnStart2PMatchNow" class="flex-1 py-3 bg-gradient-to-r from-red-700 via-amber-600 to-blue-700 hover:brightness-125 text-white font-bold text-xs rounded-xl shadow-lg transition">
+                    両者準備完了！ 対戦開始 ⚔️
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // WEB AUDIO SYNTHESIZER
+        // ==========================================
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            playSlash() {
+                if (this.muted) return;
+                this.init();
+                const bufferSize = this.ctx.sampleRate * 0.25;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(300, this.ctx.currentTime);
+                filter.frequency.exponentialRampToValueAtTime(4200, this.ctx.currentTime + 0.15);
+                filter.Q.value = 3.5;
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.9, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.25);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start();
+            }
+
+            playClash() {
+                if (this.muted) return;
+                this.init();
+                const osc1 = this.ctx.createOscillator();
+                const osc2 = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc1.type = 'sine';
+                osc2.type = 'triangle';
+                osc1.frequency.setValueAtTime(1500, this.ctx.currentTime);
+                osc1.frequency.exponentialRampToValueAtTime(180, this.ctx.currentTime + 0.4);
+                osc2.frequency.setValueAtTime(3000, this.ctx.currentTime);
+                osc2.frequency.exponentialRampToValueAtTime(350, this.ctx.currentTime + 0.4);
+
+                gain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.4);
+
+                osc1.connect(gain);
+                osc2.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc1.start(); osc2.start();
+                osc1.stop(this.ctx.currentTime + 0.4);
+                osc2.stop(this.ctx.currentTime + 0.4);
+            }
+
+            playTaikoSignal() {
+                if (this.muted) return;
+                this.init();
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(180, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(40, this.ctx.currentTime + 0.5);
+
+                gain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.5);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.5);
+            }
+
+            playVictoryGong() {
+                if (this.muted) return;
+                this.init();
+                [220, 330, 440, 660].forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime + idx * 0.08);
+                    gain.gain.setValueAtTime(0.4, this.ctx.currentTime + idx * 0.08);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + idx * 0.08 + 0.8);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(this.ctx.currentTime + idx * 0.08);
+                    osc.stop(this.ctx.currentTime + idx * 0.08 + 0.8);
+                });
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        // ==========================================
+        // CPU OPPONENTS & KATANA DATABASE
+        // ==========================================
+        const CPU_OPPONENTS = [
+            { id: 0, name: '浪人 鉄心', title: '駆け出しの刺客', minTime: 330, maxTime: 420, foulChance: 0.08, quote: '「居合の基本を教えてやる！」', icon: 'fa-user-ninja', color: 'text-emerald-400', bg: 'from-emerald-950/60', soulReward: 100 },
+            { id: 1, name: '疾風の楓', title: '伊賀流くノ一', minTime: 260, maxTime: 330, foulChance: 0.04, quote: '「私の影すら捕らえられまい。」', icon: 'fa-user-astronaut', color: 'text-cyan-400', bg: 'from-cyan-950/60', soulReward: 200 },
+            { id: 2, name: '示現流 剛十郎', title: '薩摩の猛者', minTime: 210, maxTime: 270, foulChance: 0.02, quote: '「チェストーッ！一撃のもとに屠る！」', icon: 'fa-user-shield', color: 'text-amber-400', bg: 'from-amber-950/60', soulReward: 350 },
+            { id: 3, name: '盲目の幽斎', title: '心眼の居合術士', minTime: 170, maxTime: 220, foulChance: 0.01, quote: '「見えずとも、お主の呼吸が聞こえる...」', icon: 'fa-eye-slash', color: 'text-purple-400', bg: 'from-purple-950/60', soulReward: 500 },
+            { id: 4, name: '剣聖 柳生宗厳', title: '新陰流開祖', minTime: 135, maxTime: 175, foulChance: 0.0, quote: '「無刀に至る真剣、見切れるか！」', icon: 'fa-crown', color: 'text-yellow-300', bg: 'from-yellow-950/60', soulReward: 1000 }
+        ];
+
+        const KATANAS = [
+            { id: 'standard', name: '無銘・黒漆打刀', desc: '標準的な打ち刀。扱いやすく癖がない。', cost: 0, timeBonus: 0, soulMulti: 1.0, color: '#ef4444' },
+            { id: 'muramasa', name: '妖刀・村正', desc: '切れ味鋭き妖刀。斬撃魂獲得量が1.5倍に増加。', cost: 300, timeBonus: 0, soulMulti: 1.5, color: '#a855f7' },
+            { id: 'kiku', name: '菊一文字則宗', desc: '美しく研ぎ澄まされた名刀。反応判定に-15ms補正。', cost: 800, timeBonus: 15, soulMulti: 1.8, color: '#eab308' },
+            { id: 'doudanuki', name: '同田貫正国', desc: '豪快なる剛刀。残心ボーナスとスコアが大幅UP。', cost: 1500, timeBonus: 25, soulMulti: 2.2, color: '#ec4899' }
+        ];
+
+        const PEER_CONFIG = {
+            debug: 1,
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' }
+                ]
+            }
+        };
+
+        const state = {
+            currentView: 'title',
+            currentMode: 'vs_cpu', // 'vs_cpu', 'survival', 'vs_2p'
+            souls: parseInt(localStorage.getItem('iai_souls') || '0', 10),
+            highScoreKills: parseInt(localStorage.getItem('iai_highscore') || '0', 10),
+            unlockedKatanas: JSON.parse(localStorage.getItem('iai_unlocked') || '["standard"]'),
+            selectedKatana: localStorage.getItem('iai_selected') || 'standard',
+            sensorActive: false,
+            
+            // CPU Stage State
+            cpuStageIndex: 0,
+            survivalKills: 0,
+            
+            // Dual Wireless Peer Connections
+            peer1: null, conn1: null,
+            peer2: null, conn2: null,
+            playerRole: null, // 'host', 'p1', 'p2'
+            
+            matchPhase: 'idle', // 'waiting', 'signaled', 'finished'
+            signalTime: 0,
+            cpuTimer: null,
+            
+            // Player Reactions
+            p1ReactionTime: null,
+            p2ReactionTime: null,
+            p1Fouled: false,
+            p2Fouled: false,
+            
+            swingSpeed: 0,
+            swingThreshold: 12.0, // 閾値を6.0から12.0 m/s²へ引き上げ（誤反応防止）
+            swingDirection: '袈裟斬り',
+            lastSwingSentTime: 0
+        };
+
+        // ==========================================
+        // FX CANVAS & SLASH VISUALS
+        // ==========================================
+        const canvas = document.getElementById('fxCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        let activeSlash = null;
+        const petals = Array.from({ length: 25 }, () => ({
+            x: Math.random() * window.innerWidth,
+            y: Math.random() * window.innerHeight,
+            size: Math.random() * 4 + 2,
+            speedY: Math.random() * 1.2 + 0.5,
+            speedX: Math.random() * 0.8 - 0.4,
+            rot: Math.random() * 360
+        }));
+
+        function triggerSlashVisual(dir, color = '#ef4444') {
+            activeSlash = { progress: 0, color: color, dir: dir };
+        }
+
+        function renderFX() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Falling Cherry Blossoms
+            ctx.fillStyle = 'rgba(244, 114, 182, 0.4)';
+            petals.forEach(p => {
+                p.y += p.speedY;
+                p.x += p.speedX;
+                if (p.y > canvas.height) p.y = -10;
+                if (p.x > canvas.width) p.x = 0;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Slash Line Visual Animation
+            if (activeSlash) {
+                activeSlash.progress += 0.18;
+                ctx.save();
+                ctx.strokeStyle = activeSlash.color;
+                ctx.lineWidth = 12;
+                ctx.shadowColor = activeSlash.color;
+                ctx.shadowBlur = 30;
+
+                const startX = canvas.width * 0.15;
+                const endX = canvas.width * 0.85;
+                let startY = canvas.height * 0.35;
+                let endY = canvas.height * 0.65;
+
+                if (activeSlash.dir === '横一文字') {
+                    startY = canvas.height * 0.5; endY = canvas.height * 0.5;
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(startX + (endX - startX) * Math.min(activeSlash.progress, 1), startY + (endY - startY) * Math.min(activeSlash.progress, 1));
+                ctx.stroke();
+                ctx.restore();
+
+                if (activeSlash.progress >= 1.6) activeSlash = null;
+            }
+
+            requestAnimationFrame(renderFX);
+        }
+        renderFX();
+
+        // ==========================================
+        // MOTION SENSOR ENGINE
+        // ==========================================
+        function initSensors() {
+            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                DeviceMotionEvent.requestPermission()
+                    .then(statePerm => {
+                        if (statePerm === 'granted') bindMotionEvents();
+                    }).catch(console.error);
+            } else {
+                bindMotionEvents();
+            }
+        }
+
+        function bindMotionEvents() {
+            window.addEventListener('devicemotion', (e) => {
+                let mag = 0;
+                const acc = e.acceleration;
+                const accG = e.accelerationIncludingGravity;
+
+                if (acc && (acc.x !== null || acc.y !== null || acc.z !== null)) {
+                    mag = Math.sqrt((acc.x || 0) ** 2 + (acc.y || 0) ** 2 + (acc.z || 0) ** 2);
+                } else if (accG) {
+                    const rawG = Math.sqrt((accG.x || 0) ** 2 + (accG.y || 0) ** 2 + (accG.z || 0) ** 2);
+                    mag = Math.max(0, Math.abs(rawG - 9.8));
+                }
+
+                state.swingSpeed = parseFloat(mag.toFixed(1));
+
+                const speedValEl = document.getElementById('motionSpeedVal');
+                if (speedValEl) speedValEl.textContent = `${state.swingSpeed} m/s²`;
+
+                const now = Date.now();
+                if (state.swingSpeed >= state.swingThreshold && (now - state.lastSwingSentTime > 250)) {
+                    state.lastSwingSentTime = now;
+
+                    if (state.playerRole && state.playerRole !== 'host') {
+                        const activeConn = state.playerRole === 'p1' ? state.conn1 : state.conn2;
+                        if (activeConn && activeConn.open) {
+                            activeConn.send({
+                                type: 'SWING',
+                                player: state.playerRole,
+                                speed: state.swingSpeed,
+                                time: performance.now()
+                            });
+                        }
+                    } else {
+                        // Single player or Host
+                        handlePlayerSlash('p1', state.swingSpeed);
+                    }
+
+                    if (navigator.vibrate) navigator.vibrate(80);
+                }
+            });
+
+            state.sensorActive = true;
+            document.getElementById('sensorStatusText').textContent = 'モーションセンサー連動中';
+            document.getElementById('sensorBtnLabel').textContent = '✓ センサー稼働中';
+        }
+
+        // ==========================================
+        // CPU MATCH & GAMEPLAY CONTROLLER
+        // ==========================================
+        function startCpuMatch() {
+            state.matchPhase = 'waiting';
+            state.p1ReactionTime = null;
+            state.p2ReactionTime = null;
+            state.p1Fouled = false;
+            state.p2Fouled = false;
+            if (state.cpuTimer) clearTimeout(state.cpuTimer);
+
+            switchView('game');
+
+            const cpu = CPU_OPPONENTS[state.cpuStageIndex];
+
+            // Setup CPU HUD
+            document.getElementById('gameModeLabel').textContent = state.currentMode === 'survival' ? '百人斬り サバイバル' : 'VS CPU 刺客組手';
+            document.getElementById('subHudInfo').textContent = state.currentMode === 'survival' ? `連続撃破: ${state.survivalKills} 人` : `Stage ${cpu.id + 1}/5 - ${cpu.name}`;
+            
+            document.getElementById('p1NameTag').textContent = '1P (あなた)';
+            document.getElementById('p2NameTag').textContent = cpu.name;
+            document.getElementById('p2Icon').className = `fa-solid ${cpu.icon} text-5xl ${cpu.color}`;
+            document.getElementById('p2BoxBg').className = `relative w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-b ${cpu.bg} via-gray-950 to-black border-2 border-emerald-500/70 flex items-center justify-center shadow-2xl`;
+            document.getElementById('cpuQuoteText').textContent = cpu.quote;
+
+            document.getElementById('p1StatusBadge').textContent = '1P: 構え';
+            document.getElementById('p2StatusBadge').textContent = 'CPU: 構え';
+            document.getElementById('p1TimeVal').textContent = '--- ms';
+            document.getElementById('p2TimeVal').textContent = '--- ms';
+            document.getElementById('p1SlashEffect').classList.add('hidden');
+            document.getElementById('p2SlashEffect').classList.add('hidden');
+            document.getElementById('signalText').style.opacity = '0';
+            document.getElementById('gameInstruction').textContent = '腰構え... 両者動くな...';
+
+            // Random signal delay between 2.2s and 4.8s
+            const delay = Math.random() * 2600 + 2200;
+            state.cpuTimer = setTimeout(() => {
+                if (state.matchPhase === 'waiting') {
+                    // Check if CPU fouls on lower stages
+                    if (Math.random() < cpu.foulChance) {
+                        state.matchPhase = 'finished';
+                        state.p2Fouled = true;
+                        sound.playSlash();
+                        document.getElementById('p2TimeVal').textContent = 'フライング';
+                        showResultModal(true, `相手 (${cpu.name}) が合図前に動いたためフライング失策！`, 0, 0);
+                        return;
+                    }
+
+                    state.matchPhase = 'signaled';
+                    state.signalTime = performance.now();
+
+                    sound.playTaikoSignal();
+                    if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+
+                    const sigText = document.getElementById('signalText');
+                    if (sigText) {
+                        sigText.style.opacity = '1';
+                        sigText.style.transform = 'scale(1.25)';
+                    }
+                    document.getElementById('gameInstruction').textContent = '閃！一気に振り抜け！';
+
+                    // Schedule CPU Reaction
+                    const cpuTime = Math.round(cpu.minTime + Math.random() * (cpu.maxTime - cpu.minTime));
+                    setTimeout(() => {
+                        if (state.matchPhase === 'signaled' && state.p2ReactionTime === null) {
+                            state.p2ReactionTime = cpuTime;
+                            document.getElementById('p2TimeVal').textContent = `${cpuTime} ms`;
+                            document.getElementById('p2SlashEffect').classList.remove('hidden');
+                            sound.playSlash();
+                            triggerSlashVisual('袈裟斬り', '#10b981');
+
+                            if (state.p1ReactionTime !== null) {
+                                evaluateMatchResult();
+                            } else {
+                                // CPU Slashed before Player
+                                setTimeout(() => {
+                                    if (state.matchPhase !== 'finished') evaluateMatchResult();
+                                }, 150);
+                            }
+                        }
+                    }, cpuTime);
+                }
+            }, delay);
+        }
+
+        function handlePlayerSlash(player, speed) {
+            const now = performance.now();
+
+            if (state.matchPhase === 'waiting') {
+                // False Start Foul
+                state.matchPhase = 'finished';
+                if (state.cpuTimer) clearTimeout(state.cpuTimer);
+                sound.playSlash();
+
+                document.getElementById('p1TimeVal').textContent = 'フライング';
+                showResultModal(false, '「閃！」の前に動いたためフライング失策（反則負け）！', 0, 0);
+                return;
+            }
+
+            if (state.matchPhase === 'signaled' && state.p1ReactionTime === null) {
+                // Katana time bonus calculation
+                const katana = KATANAS.find(k => k.id === state.selectedKatana) || KATANAS[0];
+                let reactionMs = Math.round(now - state.signalTime);
+                reactionMs = Math.max(10, reactionMs - katana.timeBonus);
+
+                state.p1ReactionTime = reactionMs;
+                document.getElementById('p1TimeVal').textContent = `${reactionMs} ms`;
+                document.getElementById('p1SlashEffect').classList.remove('hidden');
+                sound.playSlash();
+                triggerSlashVisual('袈裟斬り', katana.color);
+
+                if (state.p2ReactionTime !== null || state.currentMode === 'vs_2p') {
+                    evaluateMatchResult();
+                }
+            }
+        }
+
+        function evaluateMatchResult() {
+            if (state.matchPhase === 'finished') return;
+            state.matchPhase = 'finished';
+
+            sound.playClash();
+            document.body.classList.add('animate-shake');
+            setTimeout(() => document.body.classList.remove('animate-shake'), 350);
+
+            const t1 = state.p1ReactionTime || 9999;
+            const t2 = state.p2ReactionTime || 9999;
+
+            const isWin = t1 < t2;
+            const cpu = CPU_OPPONENTS[state.cpuStageIndex];
+            const katana = KATANAS.find(k => k.id === state.selectedKatana) || KATANAS[0];
+
+            let earnedSouls = 0;
+            if (isWin) {
+                earnedSouls = Math.round((cpu.soulReward + Math.max(0, 400 - t1)) * katana.soulMulti);
+                state.souls += earnedSouls;
+                localStorage.setItem('iai_souls', state.souls.toString());
+                document.getElementById('headerSoulCount').textContent = state.souls;
+
+                if (state.currentMode === 'survival') {
+                    state.survivalKills++;
+                    if (state.survivalKills > state.highScoreKills) {
+                        state.highScoreKills = state.survivalKills;
+                        localStorage.setItem('iai_highscore', state.highScoreKills.toString());
+                        document.getElementById('titleHighScore').textContent = `${state.highScoreKills} 人斬り`;
+                    }
+                    // Cycle CPU stage index in survival
+                    state.cpuStageIndex = (state.cpuStageIndex + 1) % CPU_OPPONENTS.length;
+                }
+                sound.playVictoryGong();
+            }
+
+            const title = isWin ? '完全勝利！' : '一本取られた... (敗北)';
+            const sub = isWin ? `${cpu.name} を一瞬で斬り伏せた！` : `${cpu.name} の抜刀速度に及ばず...`;
+
+            showResultModal(isWin, sub, t1, t2, earnedSouls);
+        }
+
+        function showResultModal(isWin, subtitle, t1, t2, earnedSouls = 0) {
+            document.getElementById('resultOutcomeTitle').textContent = isWin ? '⚔️ 完全勝利！' : '💀 敗北...';
+            document.getElementById('resultOutcomeTitle').className = `text-3xl font-bold font-brush ${isWin ? 'text-gold' : 'text-red-500'} mb-1`;
+            document.getElementById('resultSubtitle').textContent = subtitle;
+
+            document.getElementById('resP1Time').textContent = t1 > 0 ? `${(t1/1000).toFixed(3)} 秒 (${t1}ms)` : 'フライング / 判定なし';
+            document.getElementById('resP2Time').textContent = t2 > 0 ? `${(t2/1000).toFixed(3)} 秒 (${t2}ms)` : 'フライング / 判定なし';
+            document.getElementById('resEarnedSouls').textContent = `+${earnedSouls} 魂`;
+
+            const btnNext = document.getElementById('btnNextStageOrRetry');
+            if (state.currentMode === 'vs_cpu') {
+                if (isWin && state.cpuStageIndex < CPU_OPPONENTS.length - 1) {
+                    btnNext.textContent = '次の刺客へ ⚔️';
+                    btnNext.onclick = () => {
+                        state.cpuStageIndex++;
+                        document.getElementById('modalResult').classList.add('hidden');
+                        startCpuMatch();
+                    };
+                } else {
+                    btnNext.textContent = isWin ? '全ステージ全覇！再挑戦' : 'もう一度勝負 (再戦)';
+                    btnNext.onclick = () => {
+                        if (isWin) state.cpuStageIndex = 0;
+                        document.getElementById('modalResult').classList.add('hidden');
+                        startCpuMatch();
+                    };
+                }
+            } else if (state.currentMode === 'survival') {
+                btnNext.textContent = isWin ? '次の敵を斬る！' : 'サバイバル再挑戦';
+                btnNext.onclick = () => {
+                    if (!isWin) state.survivalKills = 0;
+                    document.getElementById('modalResult').classList.add('hidden');
+                    startCpuMatch();
+                };
+            }
+
+            document.getElementById('modalResult').classList.remove('hidden');
+        }
+
+        // ==========================================
+        // ARMORY & KATANA SELECTION
+        // ==========================================
+        function renderArmory() {
+            const listEl = document.getElementById('katanaList');
+            if (!listEl) return;
+            listEl.innerHTML = '';
+
+            KATANAS.forEach(k => {
+                const isUnlocked = state.unlockedKatanas.includes(k.id);
+                const isSelected = state.selectedKatana === k.id;
+
+                const card = document.createElement('div');
+                card.className = `p-3 rounded-xl border transition flex items-center justify-between ${isSelected ? 'bg-red-950/80 border-gold' : 'bg-black/60 border-gray-800'}`;
+
+                card.innerHTML = `
+                    <div class="flex items-center space-x-3">
+                        <div class="w-10 h-10 rounded-lg flex items-center justify-center text-xl font-bold" style="background-color:${k.color}20; color:${k.color}">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center space-x-2">
+                                <span class="font-bold text-xs text-white">${k.name}</span>
+                                ${isSelected ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500 text-black font-bold">装備中</span>' : ''}
+                            </div>
+                            <p class="text-[10px] text-gray-400 mt-0.5">${k.desc}</p>
+                        </div>
+                    </div>
+                    <div>
+                        ${isUnlocked ? 
+                            (isSelected ? '<span class="text-xs text-amber-400 font-bold">選択中</span>' : `<button class="btn-select-katana text-xs px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg font-bold" data-id="${k.id}">装備</button>`)
+                            : `<button class="btn-buy-katana text-xs px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-black font-bold rounded-lg" data-id="${k.id}" data-cost="${k.cost}">解放 (${k.cost} 魂)</button>`
+                        }
+                    </div>
+                `;
+
+                listEl.appendChild(card);
+            });
+
+            document.querySelectorAll('.btn-select-katana').forEach(b => {
+                b.addEventListener('click', (e) => {
+                    state.selectedKatana = e.target.getAttribute('data-id');
+                    localStorage.setItem('iai_selected', state.selectedKatana);
+                    renderArmory();
+                });
+            });
+
+            document.querySelectorAll('.btn-buy-katana').forEach(b => {
+                b.addEventListener('click', (e) => {
+                    const id = e.target.getAttribute('data-id');
+                    const cost = parseInt(e.target.getAttribute('data-cost'), 10);
+
+                    if (state.souls >= cost) {
+                        state.souls -= cost;
+                        state.unlockedKatanas.push(id);
+                        state.selectedKatana = id;
+                        localStorage.setItem('iai_souls', state.souls.toString());
+                        localStorage.setItem('iai_unlocked', JSON.stringify(state.unlockedKatanas));
+                        localStorage.setItem('iai_selected', id);
+                        document.getElementById('headerSoulCount').textContent = state.souls;
+                        renderArmory();
+                        sound.playVictoryGong();
+                    }
+                });
+            });
+        }
+
+        // ==========================================
+        // VIEW NAVIGATION & EVENT LISTENERS
+        // ==========================================
+        function switchView(viewName) {
+            state.currentView = viewName;
+            document.getElementById('viewTitle').classList.add('hidden');
+            document.getElementById('viewMenu').classList.add('hidden');
+            document.getElementById('viewGame').classList.add('hidden');
+            document.getElementById('viewArmory').classList.add('hidden');
+
+            if (viewName === 'title') document.getElementById('viewTitle').classList.remove('hidden');
+            if (viewName === 'menu') document.getElementById('viewMenu').classList.remove('hidden');
+            if (viewName === 'game') document.getElementById('viewGame').classList.remove('hidden');
+            if (viewName === 'armory') {
+                renderArmory();
+                document.getElementById('viewArmory').classList.remove('hidden');
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('headerSoulCount').textContent = state.souls;
+            document.getElementById('titleHighScore').textContent = `${state.highScoreKills} 人斬り`;
+
+            // Navigation Buttons
+            document.getElementById('btnStartCpuMode')?.addEventListener('click', () => {
+                sound.init();
+                state.currentMode = 'vs_cpu';
+                state.cpuStageIndex = 0;
+                startCpuMatch();
+            });
+
+            document.getElementById('btnStartGame')?.addEventListener('click', () => {
+                sound.init();
+                switchView('menu');
+            });
+
+            document.getElementById('btnEnableSensor')?.addEventListener('click', () => {
+                sound.init();
+                initSensors();
+            });
+
+            document.querySelectorAll('.mode-card').forEach(card => {
+                card.addEventListener('click', (e) => {
+                    sound.init();
+                    const mode = e.currentTarget.getAttribute('data-mode');
+                    if (mode === 'vs_cpu') {
+                        state.currentMode = 'vs_cpu';
+                        state.cpuStageIndex = 0;
+                        startCpuMatch();
+                    } else if (mode === 'survival') {
+                        state.currentMode = 'survival';
+                        state.survivalKills = 0;
+                        state.cpuStageIndex = 0;
+                        startCpuMatch();
+                    } else if (mode === 'armory') {
+                        switchView('armory');
+                    }
+                });
+            });
+
+            document.getElementById('btnHeaderHome')?.addEventListener('click', () => switchView('title'));
+            document.getElementById('btnBackToTitle')?.addEventListener('click', () => switchView('title'));
+            document.getElementById('btnArmoryBack')?.addEventListener('click', () => switchView('menu'));
+            document.getElementById('btnReturnMenu')?.addEventListener('click', () => {
+                document.getElementById('modalResult').classList.add('hidden');
+                switchView('title');
+            });
+
+            // Spacebar & Touch Fallback for Slashing
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' && state.currentView === 'game') {
+                    e.preventDefault();
+                    handlePlayerSlash('p1', 18.0);
+                }
+            });
+
+            document.getElementById('touchCutArea')?.addEventListener('click', () => {
+                if (state.currentView === 'game') handlePlayerSlash('p1', 18.0);
+            });
+
+            document.getElementById('btnSoundToggle')?.addEventListener('click', () => {
+                sound.muted = !sound.muted;
+                const icon = document.getElementById('soundIcon');
+                if (icon) icon.className = sound.muted ? 'fa-solid fa-volume-xmark text-red-500' : 'fa-solid fa-volume-high text-base';
+            });
+        });
+    </script>
+</body>
+</html>
